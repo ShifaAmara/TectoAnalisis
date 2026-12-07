@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TectoGuard Analisa | Dashboard Analisis CSV Gempa MPU6050</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="vendor/papaparse.min.js"></script>
+  <script defer src="vendor/echarts.min.js"></script>
+  <script defer src="vendor/html2canvas.min.js"></script>
+  <script defer src="vendor/jspdf.umd.min.js"></script>
+  <script defer src="js/parser.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/export.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <h1>TectoGuard Analisa</h1>
+      </div>
+
+      <div class="header-actions">
+        <div class="mode-toggle" role="group" aria-label="Mode tampilan analisis">
+          <button
+            type="button"
+            id="btn-mode-single"
+            class="mode-btn is-active"
+            aria-pressed="true"
+          >
+            Mode Tunggal
+          </button>
+          <button
+            type="button"
+            id="btn-mode-compare"
+            class="mode-btn"
+            aria-pressed="false"
+          >
+            Mode Bandingkan
+          </button>
+        </div>
+
+        <button type="button" id="btn-load-sample-top" class="btn btn-secondary">
+          <svg class="btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3 10h3l2-5 3 10 2-5h4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          Load Sample Data
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <input
+      type="file"
+      id="csv-file-input"
+      accept=".csv,text/csv,.txt"
+      multiple
+      class="sr-only"
+      aria-label="Pilih file CSV sensor MPU6050"
+    />
+
+    <div id="alert-banner" class="alert-banner" role="alert" hidden>
+      <div class="alert-body">
+        <span id="alert-text"></span>
+      </div>
+      <button type="button" id="btn-close-alert" class="alert-close" aria-label="Tutup pesan">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M5 5l10 10M15 5L5 15" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="loading-bar" class="loading-bar" role="status" aria-live="polite" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="loading-text">Memproses file CSV...</span>
+    </div>
+
+    <!-- Empty State Upload View -->
+    <section id="empty-state" class="empty-section" aria-label="Unggah file CSV">
+      <div
+        id="empty-dropzone"
+        class="dropzone-card"
+        tabindex="0"
+        role="region"
+        aria-label="Area unggah seret dan lepas file CSV, maksimal 6 file"
+      >
+        <div class="dropzone-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M16 21V8m0 0l-5 5m5-5l5 5" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M6 21v3a2 2 0 002 2h16a2 2 0 002-2v-3" stroke-linecap="round" />
+          </svg>
+        </div>
+        <h2>Unggah File Rekaman CSV (1 sampai 6 File)</h2>
+        <p class="dropzone-desc">
+          Seret dan lepas file CSV hasil sensor MPU6050 ke area ini, atau pilih file dari perangkat Anda. Grafik dan statistik akan langsung dibuat otomatis.
+        </p>
+        <div class="dropzone-actions">
+          <button type="button" id="btn-browse-empty" class="btn btn-primary">
+            Pilih File CSV
+          </button>
+          <button type="button" id="btn-load-sample-empty" class="btn btn-secondary">
+            Load Sample Data (2 Simulasi)
+          </button>
+        </div>
+        <div class="format-spec">
+          <strong>Format 11 kolom didukung:</strong>
+          <code>Waktu_Detik, Waktu_ms, Getaran_X, Getaran_Y, Getaran_Z, Total_Getaran_g, Amplitudo_g, Durasi_Gempa_s, Magnitudo_SR, Skala_MMI, Status_Gempa</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- Active Workspace (Visible when >= 1 file loaded) -->
+    <section id="workspace" class="workspace" hidden aria-label="Area analisis data gempa">
+      <!-- File Rail & Compact Add Dropzone -->
+      <section class="file-rail-panel" aria-label="Daftar file CSV yang dimuat">
+        <div class="file-rail-header">
+          <h2 class="section-heading">File Rekaman (<span id="file-count">0</span>/6)</h2>
+          <div class="file-rail-controls">
+            <div
+              id="compact-dropzone"
+              class="compact-dropzone"
+              tabindex="0"
+              role="region"
+              aria-label="Seret file CSV tambahan ke sini"
+            >
+              <button type="button" id="btn-add-files" class="btn btn-secondary btn-sm">
+                + Tambah File CSV
+              </button>
+              <span class="compact-drop-hint">atau seret ke sini</span>
+            </div>
+            <button type="button" id="btn-clear-all" class="btn btn-ghost btn-sm">
+              Hapus Semua
+            </button>
+          </div>
+        </div>
+        <div id="file-chip-list" class="file-chip-list" role="tablist" aria-label="Pilih file CSV"></div>
+      </section>
+
+      <!-- Single View Summary Cards -->
+      <section id="single-summary-section" class="summary-section" aria-label="Ringkasan statistik file terpilih">
+        <h2 class="sr-only">Ringkasan Metrik Utama</h2>
+        <div class="kpi-grid">
+          <article class="kpi-card">
+            <span class="kpi-label">Amplitudo Puncak</span>
+            <strong id="kpi-peak-g" class="kpi-value mono">-</strong>
+            <span id="kpi-peak-g-sub" class="kpi-sub">-</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Magnitudo Maksimal</span>
+            <strong id="kpi-max-sr" class="kpi-value mono">-</strong>
+            <span id="kpi-max-sr-sub" class="kpi-sub">-</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Durasi Gempa Terlama</span>
+            <strong id="kpi-max-dur" class="kpi-value mono">-</strong>
+            <span id="kpi-max-dur-sub" class="kpi-sub">-</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Status Tertinggi</span>
+            <strong id="kpi-status" class="kpi-value">-</strong>
+            <span id="kpi-status-sub" class="kpi-sub">-</span>
+          </article>
+        </div>
+      </section>
+
+      <!-- Compare Mode Visibility Toggles -->
+      <section id="compare-controls-section" class="compare-controls" hidden aria-label="Filter file pada grafik perbandingan">
+        <div class="compare-controls-header">
+          <h2 class="section-heading">Tampilkan di Grafik Perbandingan</h2>
+          <span id="compare-hint" class="compare-hint" hidden>Unggah minimal 2 file CSV untuk membandingkan beberapa rekaman sekaligus.</span>
+        </div>
+        <div id="compare-checkbox-list" class="compare-checkbox-list"></div>
+      </section>
+
+      <!-- Main Chart Workspace (Primary Focal Point) -->
+      <section class="chart-card" aria-label="Visualisasi grafik data gempa">
+        <div class="chart-toolbar">
+          <div class="chart-switcher-group">
+            <div class="chart-tabs" role="tablist" aria-label="Jenis grafik">
+              <button
+                type="button"
+                class="chart-tab is-active"
+                role="tab"
+                aria-selected="true"
+                data-chart="combo"
+              >
+                Gabungan (g &amp; SR)
+              </button>
+              <button
+                type="button"
+                class="chart-tab"
+                role="tab"
+                aria-selected="false"
+                data-chart="seismograph"
+              >
+                Seismograf 3 Sumbu
+              </button>
+              <button
+                type="button"
+                class="chart-tab"
+                role="tab"
+                aria-selected="false"
+                data-chart="vibration"
+              >
+                Amplitudo / Getaran (g)
+              </button>
+              <button
+                type="button"
+                class="chart-tab"
+                role="tab"
+                aria-selected="false"
+                data-chart="magnitude"
+              >
+                Magnitudo (SR)
+              </button>
+            </div>
+
+            <div id="vibration-series-group" class="style-toggle" hidden role="group" aria-label="Seri grafik amplitudo dan getaran">
+              <button type="button" class="style-btn is-active" data-series="both" aria-pressed="true">Keduanya</button>
+              <button type="button" class="style-btn" data-series="amplitude" aria-pressed="false">Amplitudo</button>
+              <button type="button" class="style-btn" data-series="total" aria-pressed="false">Total Getaran</button>
+            </div>
+
+            <div id="vibration-style-group" class="style-toggle" hidden role="group" aria-label="Gaya grafik getaran">
+              <button type="button" class="style-btn is-active" data-style="line" aria-pressed="true">Line</button>
+              <button type="button" class="style-btn" data-style="area" aria-pressed="false">Area</button>
+              <button type="button" class="style-btn" data-style="bar" aria-pressed="false">Bar</button>
+            </div>
+
+            <div id="time-unit-group" class="style-toggle" role="group" aria-label="Satuan waktu sumbu X">
+              <button type="button" class="style-btn is-active" data-unit="s" aria-pressed="true">Detik</button>
+              <button type="button" class="style-btn" data-unit="m" aria-pressed="false">Menit</button>
+              <button type="button" class="style-btn" data-unit="h" aria-pressed="false">Jam</button>
+            </div>
+          </div>
+
+          <div class="chart-actions-group">
+            <div class="zoom-controls" role="group" aria-label="Kontrol zoom grafik">
+              <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" aria-label="Perbesar grafik">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="M13.5 13.5L17 17M9 6.5v5M6.5 9h5" stroke-linecap="round" />
+                </svg>
+                Zoom +
+              </button>
+              <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" aria-label="Perkecil grafik">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="M13.5 13.5L17 17M6.5 9h5" stroke-linecap="round" />
+                </svg>
+                Zoom -
+              </button>
+              <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm">
+                Reset Zoom
+              </button>
+            </div>
+
+            <div class="export-controls" role="group" aria-label="Unduh grafik atau laporan">
+              <button type="button" id="btn-download-png" class="btn btn-secondary btn-sm">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                Download PNG
+              </button>
+              <button type="button" id="btn-download-pdf" class="btn btn-primary btn-sm">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M5 3h7l3 3v11H5V3z" stroke-linejoin="round" />
+                  <path d="M8 10h4M8 13h4" stroke-linecap="round" />
+                </svg>
+                Download PDF
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="chart-empty-overlay" class="chart-empty-overlay" hidden>
+          <p>Semua file sedang disembunyikan. Centang minimal satu file CSV di atas untuk menampilkan grafik perbandingan.</p>
+        </div>
+
+        <div id="chart-canvas" class="chart-canvas" role="img" aria-label="Grafik analisis data gempa MPU6050"></div>
+      </section>
+
+      <!-- Compare Mode Summary Table -->
+      <section id="compare-table-section" class="compare-table-panel" hidden aria-label="Tabel ringkasan perbandingan file CSV">
+        <div class="table-header-row">
+          <h2 class="section-heading">Tabel Ringkasan Perbandingan</h2>
+          <span class="table-note">Nilai tertinggi antar file ditandai tebal pada kolom numerik.</span>
+        </div>
+        <div class="table-scroll">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">File CSV</th>
+                <th scope="col" class="num-col">Amplitudo Puncak (g)</th>
+                <th scope="col" class="num-col">Magnitudo Max (SR)</th>
+                <th scope="col" id="compare-dur-header" class="num-col">Durasi Terlama (dtk)</th>
+                <th scope="col" class="center-col">Skala MMI</th>
+                <th scope="col">Status Tertinggi</th>
+                <th scope="col" class="num-col">Sampel</th>
+              </tr>
+            </thead>
+            <tbody id="compare-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <span>TectoGuard Analisa: Seluruh pembacaan CSV, grafik, dan pembuatan PNG/PDF diproses lokal di browser secara offline.</span>
+    </div>
+  </footer>
+</body>
+</html>

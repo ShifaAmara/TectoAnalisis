@@ -140,4 +140,26 @@ assert.strictEqual(clockFromCsv.startClock, '09:10:00');
 assert.strictEqual(clockFromCsv.endClock, '09:10:05');
 assert.strictEqual(clockFromCsv.getRowClock(res12.rows[1]), '09:10:02');
 
-console.log('ALL PARSER TESTS PASSED (8/8 suites)');
+// 9. Reject failed-RTC 2000-00-00 dates and stuck 00:00:00 clocks across >= 1s
+assert.strictEqual(parser.normalizeDateInput('2000-00-00'), '');
+assert.strictEqual(parser.normalizeDateInput('00/00/2000'), '');
+
+var badRtcCsv =
+  'Tanggal,Jam,Waktu_Detik,Waktu_ms,Getaran_X,Getaran_Y,Getaran_Z,Total_Getaran_g,Amplitudo_g,Durasi_Gempa_s,Magnitudo_SR,Skala_MMI,Status_Gempa\n' +
+  '2000-00-00,00:00:00,1.0,1000,0.010,0.020,0.010,0.024,0.030,0.0,1.50,I,AMAN\n' +
+  '2000-00-00,00:00:00,3.0,3000,0.200,0.250,0.120,0.342,0.400,2.0,4.80,VII,RINGAN\n';
+var resBadRtc = parser.parseCSVText(badRtcCsv, 'bad_rtc.csv', Papa);
+assert.strictEqual(resBadRtc.ok, true);
+assert.strictEqual(resBadRtc.stats.csvDate, '');
+assert.strictEqual(resBadRtc.stats.hasClock, false);
+assert.strictEqual(resBadRtc.stats.startClock, '-');
+
+var clockBadRtcManual = parser.resolveFileClockInfo({
+  rows: resBadRtc.rows,
+  stats: resBadRtc.stats,
+  customStartTime: '10:00:00'
+});
+assert.strictEqual(clockBadRtcManual.startClock, '10:00:00');
+assert.strictEqual(clockBadRtcManual.endClock, '10:00:02');
+
+console.log('ALL PARSER TESTS PASSED (9/9 suites)');

@@ -148,15 +148,25 @@
   function normalizeDateInput(raw) {
     var s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
+    var year = 0;
+    var month = 0;
+    var day = 0;
     var iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
     if (iso) {
-      return iso[1] + '-' + pad2(parseInt(iso[2], 10)) + '-' + pad2(parseInt(iso[3], 10));
+      year = parseInt(iso[1], 10);
+      month = parseInt(iso[2], 10);
+      day = parseInt(iso[3], 10);
+    } else {
+      var dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+      if (!dmy) return '';
+      year = parseInt(dmy[3], 10);
+      month = parseInt(dmy[2], 10);
+      day = parseInt(dmy[1], 10);
     }
-    var dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-    if (dmy) {
-      return dmy[3] + '-' + pad2(parseInt(dmy[2], 10)) + '-' + pad2(parseInt(dmy[1], 10));
+    if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return '';
     }
-    return '';
+    return year + '-' + pad2(month) + '-' + pad2(day);
   }
 
   function formatDisplayDateID(isoDate) {
@@ -376,6 +386,8 @@
     var startClock = '';
     var endClock = '';
     var csvDate = '';
+    var clockCount = 0;
+    var nonZeroClockCount = 0;
 
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -383,6 +395,10 @@
       if (r.Timeline_Detik > maxTime) maxTime = r.Timeline_Detik;
 
       if (r.Jam) {
+        clockCount++;
+        if (r.Jam !== '00:00:00' && r.Jam !== '0:00:00') {
+          nonZeroClockCount++;
+        }
         if (!startClock) startClock = r.Jam;
         endClock = r.Jam;
       }
@@ -421,6 +437,16 @@
         bestRowAmp = r.Amplitudo_g;
         highestMMI = r.Skala_MMI || '-';
         highestStatus = r.Status_Gempa || '-';
+      }
+    }
+
+    if (clockCount > 1 && nonZeroClockCount === 0 && (maxTime - minTime) >= 1) {
+      startClock = '';
+      endClock = '';
+      peakAmplitudeClock = '';
+      maxSRClock = '';
+      for (var k = 0; k < rows.length; k++) {
+        rows[k].Jam = '';
       }
     }
 

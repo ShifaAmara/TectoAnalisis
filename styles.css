@@ -519,6 +519,13 @@ input:focus-visible {
   flex-wrap: wrap;
 }
 
+.meta-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
 .meta-field {
   display: inline-flex;
   align-items: center;

@@ -166,6 +166,77 @@
     return parts[2] + '/' + parts[1] + '/' + parts[0];
   }
 
+  function normalizeTimeInput(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (!m) return '';
+    var hh = parseInt(m[1], 10);
+    var mm = parseInt(m[2], 10);
+    var ss = m[3] !== undefined ? parseInt(m[3], 10) : 0;
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return '';
+    return pad2(hh) + ':' + pad2(mm) + ':' + pad2(ss);
+  }
+
+  function resolveFileClockInfo(file) {
+    var rows = (file && file.rows) || [];
+    var stats = (file && file.stats) || {};
+    var firstT = rows.length ? rows[0].Timeline_Detik : 0;
+    var lastT = rows.length ? rows[rows.length - 1].Timeline_Detik : 0;
+    var span = Math.max(0, lastT - firstT);
+    var custom = normalizeTimeInput(file && file.customStartTime);
+
+    if (custom) {
+      var baseSec = parseClockToSeconds(custom);
+      return {
+        hasClock: true,
+        isCustom: true,
+        baseSec: baseSec,
+        baseTimeline: firstT,
+        startClock: formatSecondsAsClock(baseSec),
+        endClock: formatSecondsAsClock(baseSec + span),
+        getRowClock: function (row) {
+          if (!row) return '';
+          return formatSecondsAsClock(baseSec + (row.Timeline_Detik - firstT));
+        },
+        getClockAtTimeline: function (timelineSec) {
+          if (!Number.isFinite(timelineSec)) return '';
+          return formatSecondsAsClock(baseSec + (timelineSec - firstT));
+        }
+      };
+    }
+
+    if (stats.hasClock) {
+      var csvBaseSec = stats.startClockSeconds;
+      return {
+        hasClock: true,
+        isCustom: false,
+        baseSec: csvBaseSec,
+        baseTimeline: firstT,
+        startClock: stats.startClock,
+        endClock: stats.endClock,
+        getRowClock: function (row) {
+          return (row && row.Jam) ? row.Jam : '';
+        },
+        getClockAtTimeline: function (timelineSec) {
+          if (csvBaseSec == null || !Number.isFinite(timelineSec)) return '';
+          return formatSecondsAsClock(csvBaseSec + (timelineSec - firstT));
+        }
+      };
+    }
+
+    return {
+      hasClock: false,
+      isCustom: false,
+      baseSec: null,
+      baseTimeline: firstT,
+      startClock: '-',
+      endClock: '-',
+      getRowClock: function () { return ''; },
+      getClockAtTimeline: function () { return ''; }
+    };
+  }
+
   function looksLikeClockString(val) {
     return /^\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?$/.test(String(val == null ? '' : val).trim());
   }
@@ -734,7 +805,9 @@
     parseClockToSeconds: parseClockToSeconds,
     formatSecondsAsClock: formatSecondsAsClock,
     normalizeDateInput: normalizeDateInput,
-    formatDisplayDateID: formatDisplayDateID
+    formatDisplayDateID: formatDisplayDateID,
+    normalizeTimeInput: normalizeTimeInput,
+    resolveFileClockInfo: resolveFileClockInfo
   };
 
   root.TectoGuardParser = api;

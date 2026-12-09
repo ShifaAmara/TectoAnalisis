@@ -130,9 +130,25 @@
       };
     }
 
+    function resolveClockInfo(file) {
+      if (root.TectoGuardParser && typeof root.TectoGuardParser.resolveFileClockInfo === 'function') {
+        return root.TectoGuardParser.resolveFileClockInfo(file);
+      }
+      return {
+        hasClock: false,
+        baseSec: null,
+        baseTimeline: 0,
+        startClock: '-',
+        endClock: '-',
+        getRowClock: function () { return ''; },
+        getClockAtTimeline: function () { return ''; }
+      };
+    }
+
     function buildSingleTooltip(file, unitMeta, clockCtx) {
       var rows = file.rows;
       var dateLabel = formatDisplayDateID(file.recordingDate);
+      var clockInfo = resolveClockInfo(file);
       return {
         trigger: 'axis',
         backgroundColor: '#FFFFFF',
@@ -145,17 +161,24 @@
           var t = params[0].value[0];
           var idx = params[0].dataIndex;
           var row = rows && rows[idx];
+          var rowClock = clockInfo.getRowClock(row);
           var headerParts = [];
           if (dateLabel) headerParts.push(escapeHtml(dateLabel));
-          if (row && row.Jam) {
-            headerParts.push('Pukul ' + escapeHtml(row.Jam));
+          if (rowClock) {
+            headerParts.push('Pukul ' + escapeHtml(rowClock));
+          }
+          var elapsedText = unitMeta.unit === 'clock' && row
+            ? formatNumber(row.Timeline_Detik, 1) + ' dtk'
+            : formatTooltipTime(t, unitMeta, clockCtx);
+
+          var lines = [];
+          if (headerParts.length) {
+            lines.push('<div style="font-weight:600;margin-bottom:2px;">' + headerParts.join(' | ') + '</div>');
+            lines.push('<div style="font-size:11px;color:#4B5563;margin-bottom:4px;">Waktu: ' + escapeHtml(elapsedText) + '</div>');
           } else {
-            headerParts.push('Waktu: ' + formatTooltipTime(t, unitMeta, clockCtx));
+            lines.push('<div style="font-weight:600;margin-bottom:4px;">Waktu: ' + escapeHtml(elapsedText) + '</div>');
           }
-          var lines = ['<div style="font-weight:600;margin-bottom:4px;">' + headerParts.join(' | ') + '</div>'];
-          if (row && row.Jam) {
-            lines.push('<div style="font-size:11px;color:#4B5563;margin-bottom:4px;">Durasi log: ' + formatNumber(row.Waktu_Detik, 1) + ' dtk</div>');
-          }
+
           for (var i = 0; i < params.length; i++) {
             var p = params[i];
             var v = Array.isArray(p.value) ? p.value[1] : p.value;
@@ -179,7 +202,14 @@
       };
     }
 
-    function buildCompareTooltip(unitMeta, clockCtx) {
+    function buildCompareTooltip(files, unitMeta, clockCtx) {
+      var fileClocks = files.map(function (f) {
+        return {
+          prefix: shortName(f.fileName),
+          dateLabel: formatDisplayDateID(f.recordingDate),
+          clockInfo: resolveClockInfo(f)
+        };
+      });
       return {
         trigger: 'axis',
         backgroundColor: '#FFFFFF',
@@ -190,6 +220,7 @@
         formatter: function (params) {
           if (!params || !params.length) return '';
           var t = params[0].value[0];
+          var timelineSec = unitMeta.unit === 'clock' ? t : t * unitMeta.divisor;
           var lines = ['<div style="font-weight:600;margin-bottom:4px;">Waktu: ' + formatTooltipTime(t, unitMeta, clockCtx) + '</div>'];
           for (var i = 0; i < params.length; i++) {
             var p = params[i];
@@ -201,6 +232,17 @@
               '<strong style="font-family:monospace;">' + formatNumber(v, dec) + '</strong>' +
               '</div>'
             );
+          }
+          var clockNotes = [];
+          for (var c = 0; c < fileClocks.length; c++) {
+            var fc = fileClocks[c];
+            var clk = fc.clockInfo.getClockAtTimeline(timelineSec);
+            if (clk) {
+              clockNotes.push(escapeHtml(fc.prefix) + ': ' + (fc.dateLabel ? escapeHtml(fc.dateLabel) + ' ' : '') + 'Pukul ' + escapeHtml(clk));
+            }
+          }
+          if (clockNotes.length) {
+            lines.push('<div style="margin-top:5px;padding-top:4px;border-top:1px solid #E5E7EB;font-size:11px;color:#4B5563;">' + clockNotes.join('<br/>') + '</div>');
           }
           return lines.join('');
         }
@@ -253,24 +295,24 @@
       var clockCtx = null;
       if (unitMeta.unit === 'clock') {
         if (isSingle) {
-          var firstRow = files[0].rows[0];
+          var singleClockInfo = resolveClockInfo(files[0]);
           clockCtx = {
-            baseSec: files[0].stats.startClockSeconds != null ? files[0].stats.startClockSeconds : 0,
-            baseTimeline: firstRow ? firstRow.Timeline_Detik : 0
+            baseSec: singleClockInfo.baseSec != null ? singleClockInfo.baseSec : 0,
+            baseTimeline: singleClockInfo.baseTimeline
           };
         } else {
-          var sharedClock = files[0].stats.startClockSeconds;
+          var firstInfo = resolveClockInfo(files[0]);
+          var sharedClock = firstInfo.baseSec;
           var sameBase = sharedClock != null;
           for (var ci = 1; ci < files.length; ci++) {
-            if (files[ci].stats.startClockSeconds !== sharedClock) {
+            if (resolveClockInfo(files[ci]).baseSec !== sharedClock) {
               sameBase = false;
               break;
             }
           }
-          var baseT = files[0].rows[0] ? files[0].rows[0].Timeline_Detik : 0;
           clockCtx = {
             baseSec: sameBase ? sharedClock : 0,
-            baseTimeline: sameBase ? baseT : 0
+            baseTimeline: sameBase ? firstInfo.baseTimeline : 0
           };
         }
       }
@@ -301,7 +343,7 @@
       }
 
       if (chartType === 'combo') {
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(files, unitMeta, clockCtx);
         opt.grid = { top: 52, right: 64, bottom: 72, left: 64, containLabel: false };
         opt.xAxis = buildXAxis();
         opt.yAxis = [
@@ -395,7 +437,7 @@
           ];
         } else {
           // Compare Mode: 3 stacked synchronized subplots (X, Y, Z)
-          opt.tooltip = buildCompareTooltip(unitMeta, clockCtx);
+          opt.tooltip = buildCompareTooltip(files, unitMeta, clockCtx);
           opt.axisPointer = { link: [{ xAxisIndex: 'all' }] };
           opt.grid = [
             { left: 64, right: 24, top: 48, height: '21%' },
@@ -444,7 +486,7 @@
           ? 'Amplitudo (g)'
           : (seriesMode === 'total' ? 'Total Getaran (g)' : 'Amplitudo / Getaran (g)');
 
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(files, unitMeta, clockCtx);
         opt.grid = { top: 52, right: 24, bottom: 72, left: 64 };
         opt.xAxis = buildXAxis();
         opt.yAxis = {
@@ -507,7 +549,7 @@
           }
         }
       } else if (chartType === 'magnitude') {
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(files, unitMeta, clockCtx);
         opt.grid = { top: 52, right: 24, bottom: 72, left: 64 };
         opt.xAxis = buildXAxis();
         opt.yAxis = {

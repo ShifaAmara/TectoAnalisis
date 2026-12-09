@@ -102,4 +102,42 @@ assert.strictEqual(parser.normalizeDateInput('09/12/2026'), '2026-12-09');
 assert.strictEqual(parser.formatDisplayDateID('2026-12-09'), '09/12/2026');
 assert.strictEqual(parser.formatTimeValue(90, 'm', 120), '1.500');
 
-console.log('ALL PARSER TESTS PASSED (7/7 suites)');
+// 8. Manual start clock fallback & normalizeTimeInput (for CSV without Jam column)
+assert.strictEqual(parser.normalizeTimeInput('9:5'), '09:05:00');
+assert.strictEqual(parser.normalizeTimeInput('09:05:12'), '09:05:12');
+assert.strictEqual(parser.normalizeTimeInput('03:03:85'), '');
+assert.strictEqual(parser.normalizeTimeInput('25:00:00'), '');
+
+var legacy10SpanCsv =
+  'Waktu_Detik,Waktu_ms,Getaran_X,Getaran_Y,Getaran_Z,Total_Getaran_g,Durasi_Gempa_s,Magnitudo_SR,Skala_MMI,Status_Gempa\n' +
+  '0.4,400,0.01,0.02,0.01,0.0245,0.4,1.80,II,Getaran Lemah\n' +
+  '10.4,10400,0.10,0.15,0.08,0.1972,10.4,3.85,IV,Getaran Sedang\n';
+var res10Span = parser.parseCSVText(legacy10SpanCsv, 'legacy10_span.csv', Papa);
+assert.strictEqual(res10Span.ok, true);
+assert.strictEqual(res10Span.stats.hasClock, false);
+
+var clockManual = parser.resolveFileClockInfo({
+  rows: res10Span.rows,
+  stats: res10Span.stats,
+  customStartTime: '09:00:00'
+});
+assert.strictEqual(clockManual.hasClock, true);
+assert.strictEqual(clockManual.isCustom, true);
+assert.strictEqual(clockManual.startClock, '09:00:00');
+assert.strictEqual(clockManual.endClock, '09:00:10');
+assert.strictEqual(clockManual.getClockAtTimeline(5.4), '09:00:05');
+assert.strictEqual(clockManual.getRowClock(res10Span.rows[0]), '09:00:00');
+assert.strictEqual(clockManual.getRowClock(res10Span.rows[1]), '09:00:10');
+
+var clockFromCsv = parser.resolveFileClockInfo({
+  rows: res12.rows,
+  stats: res12.stats,
+  customStartTime: ''
+});
+assert.strictEqual(clockFromCsv.hasClock, true);
+assert.strictEqual(clockFromCsv.isCustom, false);
+assert.strictEqual(clockFromCsv.startClock, '09:10:00');
+assert.strictEqual(clockFromCsv.endClock, '09:10:05');
+assert.strictEqual(clockFromCsv.getRowClock(res12.rows[1]), '09:10:02');
+
+console.log('ALL PARSER TESTS PASSED (8/8 suites)');

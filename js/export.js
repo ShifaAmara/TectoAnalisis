@@ -92,13 +92,26 @@
     return isoDate || '';
   }
 
+  function resolveClockInfo(file) {
+    if (root.TectoGuardParser && typeof root.TectoGuardParser.resolveFileClockInfo === 'function') {
+      return root.TectoGuardParser.resolveFileClockInfo(file);
+    }
+    return {
+      hasClock: false,
+      startClock: '-',
+      endClock: '-',
+      getClockAtTimeline: function () { return ''; }
+    };
+  }
+
   function formatDateText(file) {
     return file.recordingDate ? (formatDisplayDateID(file.recordingDate) || '-') : '-';
   }
 
   function formatClockRange(file) {
-    if (file.stats && file.stats.hasClock) {
-      return file.stats.startClock + ' - ' + file.stats.endClock;
+    var clockInfo = resolveClockInfo(file);
+    if (clockInfo.hasClock) {
+      return clockInfo.startClock + ' - ' + clockInfo.endClock;
     }
     return '-';
   }
@@ -107,10 +120,13 @@
     var st = file.stats;
     var meta = getUnitMeta(unit);
     var span = st.maxTime;
+    var clockInfo = resolveClockInfo(file);
+    var ampClock = clockInfo.getClockAtTimeline(st.peakAmplitudeGTime);
+    var srClock = clockInfo.getClockAtTimeline(st.maxSRTime);
     var ampSub = 'Terjadi pada ' + formatTime(st.peakAmplitudeGTime, unit, span) + ' ' + meta.shortUnit +
-      (st.peakAmplitudeClock ? ' (pukul ' + st.peakAmplitudeClock + ')' : '');
+      (ampClock ? ' (pukul ' + ampClock + ')' : '');
     var srSub = 'Terjadi pada ' + formatTime(st.maxSRTime, unit, span) + ' ' + meta.shortUnit +
-      (st.maxSRClock ? ' (pukul ' + st.maxSRClock + ')' : '');
+      (srClock ? ' (pukul ' + srClock + ')' : '');
     var items = [
       { label: 'Amplitudo Puncak', value: st.peakAmplitudeG.toFixed(4) + ' g', sub: ampSub },
       { label: 'Magnitudo Maksimal', value: st.maxSR.toFixed(2) + ' SR', sub: srSub },
@@ -225,8 +241,11 @@
     var singleDateText = payload.mode === 'single' && payload.activeFile && payload.activeFile.recordingDate
       ? formatDisplayDateID(payload.activeFile.recordingDate)
       : '';
-    var singleClockText = payload.mode === 'single' && payload.activeFile && payload.activeFile.stats.hasClock
-      ? (payload.activeFile.stats.startClock + ' s.d. ' + payload.activeFile.stats.endClock)
+    var singleClockInfo = payload.mode === 'single' && payload.activeFile
+      ? resolveClockInfo(payload.activeFile)
+      : null;
+    var singleClockText = singleClockInfo && singleClockInfo.hasClock
+      ? (singleClockInfo.startClock + ' s.d. ' + singleClockInfo.endClock)
       : '';
 
     sheet.innerHTML =

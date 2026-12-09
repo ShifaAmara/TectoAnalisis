@@ -4,15 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TectoGuard Analisa | Dashboard Analisis CSV Gempa MPU6050</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261209" />
   <script defer src="vendor/papaparse.min.js"></script>
   <script defer src="vendor/echarts.min.js"></script>
   <script defer src="vendor/html2canvas.min.js"></script>
   <script defer src="vendor/jspdf.umd.min.js"></script>
-  <script defer src="js/parser.js"></script>
-  <script defer src="js/charts.js"></script>
-  <script defer src="js/export.js"></script>
-  <script defer src="js/app.js"></script>
+  <script defer src="js/parser.js?v=20261209"></script>
+  <script defer src="js/charts.js?v=20261209"></script>
+  <script defer src="js/export.js?v=20261209"></script>
+  <script defer src="js/app.js?v=20261209"></script>
 </head>
 <body>
   <header class="app-header">
@@ -137,15 +137,17 @@
         </div>
         <div id="file-chip-list" class="file-chip-list" role="tablist" aria-label="Pilih file CSV"></div>
         <div class="metadata-bar">
-          <div class="meta-field">
-            <label for="recording-date-input" class="meta-label">Tanggal Rekaman</label>
-            <input type="date" id="recording-date-input" class="date-input" />
+          <div class="meta-inputs">
+            <div class="meta-field">
+              <label for="recording-date-input" class="meta-label">Tanggal Rekaman</label>
+              <input type="date" id="recording-date-input" class="date-input" />
+            </div>
+            <div id="meta-start-time-field" class="meta-field">
+              <label for="recording-start-time-input" class="meta-label">Mulai Pukul</label>
+              <input type="time" step="1" id="recording-start-time-input" class="date-input" />
+            </div>
           </div>
           <div id="meta-clock-wrap" class="meta-readouts">
-            <div class="meta-readout">
-              <span class="meta-label">Mulai Pukul</span>
-              <strong id="meta-start-clock" class="meta-value mono">-</strong>
-            </div>
             <div class="meta-readout">
               <span class="meta-label">Selesai Pukul</span>
               <strong id="meta-end-clock" class="meta-value mono">-</strong>
@@ -316,6 +318,7 @@
               <tr>
                 <th scope="col">File CSV</th>
                 <th scope="col">Tanggal</th>
+                <th scope="col">Mulai Pukul</th>
                 <th scope="col">Jam (Mulai - Selesai)</th>
                 <th scope="col" class="num-col">Amplitudo Puncak (g)</th>
                 <th scope="col" class="num-col">Magnitudo Max (SR)</th>

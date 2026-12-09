@@ -50,8 +50,9 @@
     dom.btnClearAll = document.getElementById('btn-clear-all');
     dom.fileChipList = document.getElementById('file-chip-list');
     dom.recordingDateInput = document.getElementById('recording-date-input');
+    dom.metaStartTimeField = document.getElementById('meta-start-time-field');
+    dom.recordingStartTimeInput = document.getElementById('recording-start-time-input');
     dom.metaClockWrap = document.getElementById('meta-clock-wrap');
-    dom.metaStartClock = document.getElementById('meta-start-clock');
     dom.metaEndClock = document.getElementById('meta-end-clock');
     dom.metaClockRange = document.getElementById('meta-clock-range');
 
@@ -148,6 +149,7 @@
       fileName: parsed.fileName,
       formatNote: parsed.formatNote,
       recordingDate: parsed.stats.csvDate || '',
+      customStartTime: '',
       rows: parsed.rows,
       stats: parsed.stats,
       color: pickAvailableColor()
@@ -346,27 +348,44 @@
     renderAll();
   }
 
-  function formatClockRange(stats) {
-    if (!stats || !stats.hasClock) return '-';
-    return stats.startClock + ' - ' + stats.endClock;
+  function formatClockRange(clockInfo) {
+    if (!clockInfo || !clockInfo.hasClock) return '-';
+    return clockInfo.startClock + ' - ' + clockInfo.endClock;
+  }
+
+  function getStartTimeInputValue(file) {
+    if (!file) return '';
+    var parser = window.TectoGuardParser;
+    if (file.customStartTime) return parser.normalizeTimeInput(file.customStartTime);
+    if (file.stats && file.stats.hasClock) return parser.normalizeTimeInput(file.stats.startClock);
+    return '';
   }
 
   function renderMetadataBar() {
     var active = getActiveFile();
     if (!active) return;
 
+    var clockInfo = window.TectoGuardParser.resolveFileClockInfo(active);
+
     if (dom.recordingDateInput) {
       dom.recordingDateInput.value = active.recordingDate || '';
     }
     var showSingleClock = state.mode === 'single' || state.files.length === 1;
+    if (dom.metaStartTimeField) {
+      dom.metaStartTimeField.hidden = !showSingleClock;
+    }
     if (dom.metaClockWrap) {
       dom.metaClockWrap.hidden = !showSingleClock;
     }
-    if (showSingleClock && dom.metaStartClock && dom.metaEndClock) {
-      dom.metaStartClock.textContent = active.stats.startClock || '-';
-      dom.metaEndClock.textContent = active.stats.endClock || '-';
+    if (showSingleClock) {
+      if (dom.recordingStartTimeInput) {
+        dom.recordingStartTimeInput.value = getStartTimeInputValue(active);
+      }
+      if (dom.metaEndClock) {
+        dom.metaEndClock.textContent = clockInfo.endClock || '-';
+      }
       if (dom.metaClockRange) {
-        dom.metaClockRange.textContent = formatClockRange(active.stats);
+        dom.metaClockRange.textContent = formatClockRange(clockInfo);
       }
     }
   }
@@ -442,10 +461,13 @@
     var parser = window.TectoGuardParser;
     var meta = parser.getTimeUnitMeta(state.timeUnit);
     var span = st.maxTime;
+    var clockInfo = parser.resolveFileClockInfo(active);
 
     if (dom.singleRecordInfo) {
       var dateText = active.recordingDate ? parser.formatDisplayDateID(active.recordingDate) : 'Belum diisi';
-      var clockText = st.hasClock ? ('Pukul ' + st.startClock + ' sampai ' + st.endClock) : 'Tidak ada kolom Jam';
+      var clockText = clockInfo.hasClock
+        ? ('Pukul ' + clockInfo.startClock + ' sampai ' + clockInfo.endClock)
+        : 'Isi Mulai Pukul di atas';
       dom.singleRecordInfo.innerHTML = '';
       var fileSpan = document.createElement('span');
       fileSpan.innerHTML = 'Data Aktif: ';
@@ -461,15 +483,18 @@
       dom.singleRecordInfo.appendChild(timeSpan);
     }
 
+    var ampClock = clockInfo.getClockAtTimeline(st.peakAmplitudeGTime);
+    var srClock = clockInfo.getClockAtTimeline(st.maxSRTime);
+
     dom.kpiPeakG.textContent = st.peakAmplitudeG.toFixed(4) + ' g';
     dom.kpiPeakGSub.textContent =
       'Terjadi pada ' + parser.formatTimeValue(st.peakAmplitudeGTime, state.timeUnit, span) + ' ' + meta.shortUnit +
-      (st.peakAmplitudeClock ? ' (pukul ' + st.peakAmplitudeClock + ')' : '');
+      (ampClock ? ' (pukul ' + ampClock + ')' : '');
 
     dom.kpiMaxSR.textContent = st.maxSR.toFixed(2) + ' SR';
     dom.kpiMaxSRSub.textContent =
       'Terjadi pada ' + parser.formatTimeValue(st.maxSRTime, state.timeUnit, span) + ' ' + meta.shortUnit +
-      (st.maxSRClock ? ' (pukul ' + st.maxSRClock + ')' : '');
+      (srClock ? ' (pukul ' + srClock + ')' : '');
 
     dom.kpiMaxDur.textContent = parser.formatTimeValue(st.maxDuration, state.timeUnit, span) + ' ' + meta.shortUnit;
     dom.kpiMaxDurSub.textContent =
@@ -579,9 +604,30 @@
       })(f);
       tdDate.appendChild(dateInput);
 
+      var tdStartTime = document.createElement('td');
+      var timeInput = document.createElement('input');
+      timeInput.type = 'time';
+      timeInput.step = '1';
+      timeInput.className = 'table-date-input';
+      timeInput.value = getStartTimeInputValue(f);
+      timeInput.setAttribute('aria-label', 'Mulai pukul untuk ' + f.fileName);
+      tdStartTime.appendChild(timeInput);
+
       var tdClock = document.createElement('td');
       tdClock.className = 'mono';
-      tdClock.textContent = formatClockRange(s);
+      var clockInfo = parser.resolveFileClockInfo(f);
+      tdClock.textContent = formatClockRange(clockInfo);
+
+      (function (fileObj, rangeCell) {
+        timeInput.addEventListener('change', function (e) {
+          fileObj.customStartTime = parser.normalizeTimeInput(e.target.value);
+          rangeCell.textContent = formatClockRange(parser.resolveFileClockInfo(fileObj));
+          if (fileObj.id === state.activeFileId) {
+            renderMetadataBar();
+          }
+          renderChartOnly();
+        });
+      })(f, tdClock);
 
       var tdPeak = document.createElement('td');
       tdPeak.className = 'num-col mono' + (s.peakAmplitudeG === maxPeak && state.files.length > 1 ? ' is-top-metric' : '');
@@ -609,6 +655,7 @@
 
       tr.appendChild(tdFile);
       tr.appendChild(tdDate);
+      tr.appendChild(tdStartTime);
       tr.appendChild(tdClock);
       tr.appendChild(tdPeak);
       tr.appendChild(tdSR);
@@ -768,6 +815,23 @@
           }
         }
         renderChartOnly();
+      });
+    }
+
+    if (dom.recordingStartTimeInput) {
+      dom.recordingStartTimeInput.addEventListener('change', function (e) {
+        var newTime = window.TectoGuardParser.normalizeTimeInput(e.target.value);
+        var active = getActiveFile();
+        if (active) {
+          active.customStartTime = newTime;
+          renderMetadataBar();
+          if (state.mode === 'single') {
+            renderSingleSummary();
+          } else {
+            renderCompareTable();
+          }
+          renderChartOnly();
+        }
       });
     }
 

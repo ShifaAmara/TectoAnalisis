@@ -2,6 +2,23 @@
   'use strict';
 
   var CANONICAL_COLUMNS = [
+    'Jam',
+    'Waktu_Detik',
+    'Waktu_ms',
+    'Getaran_X',
+    'Getaran_Y',
+    'Getaran_Z',
+    'Total_Getaran_g',
+    'Amplitudo_g',
+    'Durasi_Gempa_s',
+    'Magnitudo_SR',
+    'Skala_MMI',
+    'Status_Gempa'
+  ];
+
+  var CANONICAL_13_COLUMNS = ['Tanggal'].concat(CANONICAL_COLUMNS);
+
+  var LEGACY_11_COLUMNS = [
     'Waktu_Detik',
     'Waktu_ms',
     'Getaran_X',
@@ -30,12 +47,18 @@
 
   // Normalized header aliases (lowercase, stripped of spaces, underscores, hyphens, parens, dots)
   var HEADER_ALIASES = {
+    Tanggal: [
+      'tanggal', 'tgl', 'date', 'hari'
+    ],
+    Jam: [
+      'jam', 'waktujam', 'clock', 'pukul', 'hms', 'timeofday', 'rtc', 'jammenitdetik'
+    ],
     Waktu_Detik: [
       'waktudetik', 'detikke', 'detik', 'waktu', 'time', 'times', 'timesec',
       'elapsed', 'elapseds', 'timestamp', 't'
     ],
     Waktu_ms: [
-      'waktums', 'ms', 'millis', 'millisecond', 'milliseconds', 'timems', 'waktu_ms'
+      'waktums', 'ms', 'millis', 'millisecond', 'milliseconds', 'timems'
     ],
     Getaran_X: [
       'getaranx', 'x', 'ax', 'accx', 'accelx', 'gx', 'sumbux', 'axisx'
@@ -67,6 +90,8 @@
     ]
   };
 
+  var ALL_KNOWN_COLUMNS = ['Tanggal'].concat(CANONICAL_COLUMNS);
+
   var ROMAN_MMI = {
     I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6,
     VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12
@@ -94,6 +119,61 @@
     return Number.isFinite(n) ? n : NaN;
   }
 
+  function parseClockToSeconds(clockStr) {
+    var s = String(clockStr == null ? '' : clockStr).trim();
+    var m = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:[.,](\d+))?)?$/);
+    if (!m) return null;
+    var hh = parseInt(m[1], 10);
+    var mm = parseInt(m[2], 10);
+    var ss = m[3] !== undefined ? parseInt(m[3], 10) : 0;
+    var frac = m[4] !== undefined ? Number('0.' + m[4]) : 0;
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || !Number.isFinite(ss)) return null;
+    return hh * 3600 + mm * 60 + ss + frac;
+  }
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function formatSecondsAsClock(totalSec) {
+    if (!Number.isFinite(totalSec)) return '-';
+    var rounded = Math.round(totalSec);
+    var wrapped = ((rounded % 86400) + 86400) % 86400;
+    var hh = Math.floor(wrapped / 3600);
+    var mm = Math.floor((wrapped % 3600) / 60);
+    var ss = wrapped % 60;
+    return pad2(hh) + ':' + pad2(mm) + ':' + pad2(ss);
+  }
+
+  function normalizeDateInput(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    var iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (iso) {
+      return iso[1] + '-' + pad2(parseInt(iso[2], 10)) + '-' + pad2(parseInt(iso[3], 10));
+    }
+    var dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (dmy) {
+      return dmy[3] + '-' + pad2(parseInt(dmy[2], 10)) + '-' + pad2(parseInt(dmy[1], 10));
+    }
+    return '';
+  }
+
+  function formatDisplayDateID(isoDate) {
+    var norm = normalizeDateInput(isoDate);
+    if (!norm) return '';
+    var parts = norm.split('-');
+    return parts[2] + '/' + parts[1] + '/' + parts[0];
+  }
+
+  function looksLikeClockString(val) {
+    return /^\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?$/.test(String(val == null ? '' : val).trim());
+  }
+
+  function looksLikeDateString(val) {
+    return normalizeDateInput(val) !== '';
+  }
+
   function detectDelimiter(lines) {
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
@@ -112,8 +192,8 @@
     for (var colIdx = 0; colIdx < rawRow.length; colIdx++) {
       var norm = normalizeHeader(rawRow[colIdx]);
       if (!norm) continue;
-      for (var c = 0; c < CANONICAL_COLUMNS.length; c++) {
-        var canonical = CANONICAL_COLUMNS[c];
+      for (var c = 0; c < ALL_KNOWN_COLUMNS.length; c++) {
+        var canonical = ALL_KNOWN_COLUMNS[c];
         if (mapping[canonical] !== undefined) continue;
         if (HEADER_ALIASES[canonical].indexOf(norm) !== -1) {
           mapping[canonical] = colIdx;
@@ -125,15 +205,32 @@
     return { mapping: mapping, matchedCount: matchedCount };
   }
 
-  function looksLikeHeaderlessDataRow(rawRow, preferCommaDecimal) {
-    if (!rawRow || rawRow.length < 6) return false;
-    var numericHits = 0;
-    for (var i = 0; i < Math.min(6, rawRow.length); i++) {
+  function countNumericCells(rawRow, startIdx, endIdx, preferCommaDecimal) {
+    var hits = 0;
+    for (var i = startIdx; i < Math.min(endIdx, rawRow.length); i++) {
       if (Number.isFinite(parseFlexibleNumber(rawRow[i], preferCommaDecimal))) {
-        numericHits++;
+        hits++;
       }
     }
-    return numericHits >= 5;
+    return hits;
+  }
+
+  function detectHeaderlessOrder(rawRow, preferCommaDecimal) {
+    if (!rawRow || rawRow.length < 6) return null;
+    if (looksLikeDateString(rawRow[0]) && looksLikeClockString(rawRow[1])) {
+      if (countNumericCells(rawRow, 2, 8, preferCommaDecimal) >= 5) {
+        return CANONICAL_13_COLUMNS;
+      }
+    }
+    if (looksLikeClockString(rawRow[0])) {
+      if (countNumericCells(rawRow, 1, 7, preferCommaDecimal) >= 5) {
+        return CANONICAL_COLUMNS;
+      }
+    }
+    if (countNumericCells(rawRow, 0, 6, preferCommaDecimal) >= 5) {
+      return rawRow.length >= 11 ? LEGACY_11_COLUMNS : LEGACY_10_COLUMNS;
+    }
+    return null;
   }
 
   function parseMMIRank(val) {
@@ -165,28 +262,38 @@
         rowCount: 0,
         minTime: 0,
         maxTime: 0,
+        timelineMax: 0,
         peakG: 0,
         peakGTime: 0,
         peakAmplitudeG: 0,
         peakAmplitudeGTime: 0,
+        peakAmplitudeClock: '',
         maxSR: 0,
         maxSRTime: 0,
+        maxSRClock: '',
         maxDuration: 0,
         highestMMI: '-',
         highestMMIRank: 0,
         highestStatus: '-',
-        highestStatusRank: 0
+        highestStatusRank: 0,
+        hasClock: false,
+        startClock: '-',
+        endClock: '-',
+        startClockSeconds: null,
+        csvDate: ''
       };
     }
 
-    var minTime = rows[0].Waktu_Detik;
-    var maxTime = rows[0].Waktu_Detik;
+    var minTime = rows[0].Timeline_Detik;
+    var maxTime = rows[0].Timeline_Detik;
     var peakG = -Infinity;
-    var peakGTime = rows[0].Waktu_Detik;
+    var peakGTime = rows[0].Timeline_Detik;
     var peakAmplitudeG = -Infinity;
-    var peakAmplitudeGTime = rows[0].Waktu_Detik;
+    var peakAmplitudeGTime = rows[0].Timeline_Detik;
+    var peakAmplitudeClock = '';
     var maxSR = -Infinity;
-    var maxSRTime = rows[0].Waktu_Detik;
+    var maxSRTime = rows[0].Timeline_Detik;
+    var maxSRClock = '';
     var maxDuration = 0;
 
     var bestMMIRank = -1;
@@ -195,22 +302,36 @@
     var highestMMI = '-';
     var highestStatus = '-';
 
+    var startClock = '';
+    var endClock = '';
+    var csvDate = '';
+
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
-      if (r.Waktu_Detik < minTime) minTime = r.Waktu_Detik;
-      if (r.Waktu_Detik > maxTime) maxTime = r.Waktu_Detik;
+      if (r.Timeline_Detik < minTime) minTime = r.Timeline_Detik;
+      if (r.Timeline_Detik > maxTime) maxTime = r.Timeline_Detik;
+
+      if (r.Jam) {
+        if (!startClock) startClock = r.Jam;
+        endClock = r.Jam;
+      }
+      if (!csvDate && r.Tanggal) {
+        csvDate = r.Tanggal;
+      }
 
       if (r.Total_Getaran_g > peakG) {
         peakG = r.Total_Getaran_g;
-        peakGTime = r.Waktu_Detik;
+        peakGTime = r.Timeline_Detik;
       }
       if (r.Amplitudo_g > peakAmplitudeG) {
         peakAmplitudeG = r.Amplitudo_g;
-        peakAmplitudeGTime = r.Waktu_Detik;
+        peakAmplitudeGTime = r.Timeline_Detik;
+        peakAmplitudeClock = r.Jam || '';
       }
       if (r.Magnitudo_SR > maxSR) {
         maxSR = r.Magnitudo_SR;
-        maxSRTime = r.Waktu_Detik;
+        maxSRTime = r.Timeline_Detik;
+        maxSRClock = r.Jam || '';
       }
       if (r.Durasi_Gempa_s > maxDuration) {
         maxDuration = r.Durasi_Gempa_s;
@@ -232,21 +353,31 @@
       }
     }
 
+    var startClockSeconds = startClock ? parseClockToSeconds(startClock) : null;
+
     return {
       rowCount: rows.length,
       minTime: minTime,
       maxTime: maxTime,
+      timelineMax: maxTime,
       peakG: Number.isFinite(peakG) ? peakG : 0,
       peakGTime: peakGTime,
       peakAmplitudeG: Number.isFinite(peakAmplitudeG) ? peakAmplitudeG : 0,
       peakAmplitudeGTime: peakAmplitudeGTime,
+      peakAmplitudeClock: peakAmplitudeClock,
       maxSR: Number.isFinite(maxSR) ? maxSR : 0,
       maxSRTime: maxSRTime,
+      maxSRClock: maxSRClock,
       maxDuration: maxDuration,
       highestMMI: highestMMI,
       highestMMIRank: Math.max(0, bestMMIRank),
       highestStatus: highestStatus,
-      highestStatusRank: Math.max(0, bestStatusRank)
+      highestStatusRank: Math.max(0, bestStatusRank),
+      hasClock: Boolean(startClock),
+      startClock: startClock || '-',
+      endClock: endClock || '-',
+      startClockSeconds: startClockSeconds,
+      csvDate: csvDate
     };
   }
 
@@ -255,6 +386,12 @@
       var idx = colMap[colName];
       return idx !== undefined && idx < rawRow.length ? rawRow[idx] : undefined;
     }
+
+    var rawJam = getCell('Jam');
+    var jamStr = rawJam != null ? String(rawJam).trim() : '';
+
+    var rawTanggal = getCell('Tanggal');
+    var tanggalStr = normalizeDateInput(rawTanggal);
 
     var gx = parseFlexibleNumber(getCell('Getaran_X'), preferCommaDecimal);
     var gy = parseFlexibleNumber(getCell('Getaran_Y'), preferCommaDecimal);
@@ -295,8 +432,12 @@
     var mmi = rawMMI != null && String(rawMMI).trim() ? String(rawMMI).trim() : '-';
     var status = rawStatus != null && String(rawStatus).trim() ? String(rawStatus).trim() : '-';
 
+    var wDetik = Number(waktuDetik.toFixed(4));
     return {
-      Waktu_Detik: Number(waktuDetik.toFixed(4)),
+      Tanggal: tanggalStr,
+      Jam: jamStr,
+      Waktu_Detik: wDetik,
+      Timeline_Detik: wDetik,
       Waktu_ms: Number.isFinite(waktuMs) ? Math.round(waktuMs) : fallbackIndex * 200,
       Getaran_X: Number.isFinite(gx) ? gx : 0,
       Getaran_Y: Number.isFinite(gy) ? gy : 0,
@@ -308,6 +449,26 @@
       Skala_MMI: mmi,
       Status_Gempa: status
     };
+  }
+
+  function buildMonotonicTimeline(rows) {
+    if (!rows.length) return;
+    var offset = 0;
+    var prevRaw = rows[0].Waktu_Detik;
+    var prevStep = 0;
+    rows[0].Timeline_Detik = prevRaw;
+
+    for (var i = 1; i < rows.length; i++) {
+      var curr = rows[i].Waktu_Detik;
+      if (curr < prevRaw - 0.05) {
+        // Arduino millis/Waktu_Detik restarted mid-file; continue monotonic timeline
+        offset += prevRaw + (prevStep > 0 ? prevStep : 1);
+      } else if (curr > prevRaw) {
+        prevStep = curr - prevRaw;
+      }
+      rows[i].Timeline_Detik = Number((offset + curr).toFixed(4));
+      prevRaw = curr;
+    }
   }
 
   function parseCSVText(text, fileName, papaInstance) {
@@ -365,24 +526,26 @@
       startIndex = 1;
       var exactMatches = 0;
       for (var i = 0; i < firstRow.length; i++) {
-        if (CANONICAL_COLUMNS.indexOf(String(firstRow[i]).trim()) !== -1) exactMatches++;
+        if (ALL_KNOWN_COLUMNS.indexOf(String(firstRow[i]).trim()) !== -1) exactMatches++;
       }
-      formatNote = exactMatches >= 9 ? 'Header standar 11 kolom' : 'Header fallback / alias';
-    } else if (looksLikeHeaderlessDataRow(firstRow, preferCommaDecimal)) {
-      var headerlessOrder = firstRow.length >= 11 ? CANONICAL_COLUMNS : LEGACY_10_COLUMNS;
-      for (var c = 0; c < headerlessOrder.length; c++) {
-        colMap[headerlessOrder[c]] = c;
-      }
-      startIndex = 0;
-      formatNote = 'Tanpa header (pemetaan ' + headerlessOrder.length + ' kolom berurutan)';
+      formatNote = exactMatches >= 10 ? 'Header standar 12 kolom' : 'Header fallback / alias';
     } else {
-      return {
-        ok: false,
-        error: 'Format header CSV pada "' + (fileName || 'CSV') + '" tidak dikenali. Pastikan berisi kolom MPU6050 atau data numerik berurutan.',
-        fileName: fileName || 'data.csv',
-        rows: [],
-        stats: computeStats([])
-      };
+      var headerlessOrder = detectHeaderlessOrder(firstRow, preferCommaDecimal);
+      if (headerlessOrder) {
+        for (var c = 0; c < headerlessOrder.length; c++) {
+          colMap[headerlessOrder[c]] = c;
+        }
+        startIndex = 0;
+        formatNote = 'Tanpa header (pemetaan ' + headerlessOrder.length + ' kolom berurutan)';
+      } else {
+        return {
+          ok: false,
+          error: 'Format header CSV pada "' + (fileName || 'CSV') + '" tidak dikenali. Pastikan berisi kolom MPU6050 atau data numerik berurutan.',
+          fileName: fileName || 'data.csv',
+          rows: [],
+          stats: computeStats([])
+        };
+      }
     }
 
     var rows = [];
@@ -401,9 +564,7 @@
       };
     }
 
-    rows.sort(function (a, b) {
-      return a.Waktu_Detik - b.Waktu_Detik;
-    });
+    buildMonotonicTimeline(rows);
 
     return {
       ok: true,
@@ -430,10 +591,12 @@
     var totalSeconds = 30;
     var count = Math.round(totalSeconds / step);
     var activeDuration = 0;
+    var baseClockSec = parseClockToSeconds(cfg.startClock || '08:00:00') || 0;
 
     for (var i = 0; i <= count; i++) {
       var t = Number((i * step).toFixed(1));
       var ms = Math.round(t * 1000);
+      var jamStr = formatSecondsAsClock(baseClockSec + t);
       var dt = t - cfg.peakAt;
       var envelope = Math.exp(-(dt * dt) / cfg.width);
       var secondaryEnv = Math.exp(-Math.pow(t - cfg.aftershockAt, 2) / (cfg.width * 0.6)) * 0.45;
@@ -455,6 +618,7 @@
       var cls = classifySeismic(ampG);
 
       lines.push([
+        jamStr,
         t.toFixed(1),
         ms,
         x.toFixed(4),
@@ -477,6 +641,7 @@
       {
         fileName: 'Simulasi_Gempa_Ringan.csv',
         csvText: buildSampleCSV({
+          startClock: '08:15:00',
           peakAt: 11.0,
           aftershockAt: 20.5,
           width: 7.5,
@@ -490,6 +655,7 @@
       {
         fileName: 'Simulasi_Gempa_Kuat.csv',
         csvText: buildSampleCSV({
+          startClock: '14:30:00',
           peakAt: 13.4,
           aftershockAt: 22.8,
           width: 11.0,
@@ -520,6 +686,15 @@
         axisLabel: 'Waktu (jam)',
         shortUnit: 'jam',
         label: 'Jam'
+      };
+    }
+    if (unit === 'clock') {
+      return {
+        unit: 'clock',
+        divisor: 1,
+        axisLabel: 'Waktu (HH:MM:SS)',
+        shortUnit: 'dtk',
+        label: 'Pukul (HH:MM:SS)'
       };
     }
     return {
@@ -555,7 +730,11 @@
     computeStats: computeStats,
     generateSampleCSVs: generateSampleCSVs,
     getTimeUnitMeta: getTimeUnitMeta,
-    formatTimeValue: formatTimeValue
+    formatTimeValue: formatTimeValue,
+    parseClockToSeconds: parseClockToSeconds,
+    formatSecondsAsClock: formatSecondsAsClock,
+    normalizeDateInput: normalizeDateInput,
+    formatDisplayDateID: formatDisplayDateID
   };
 
   root.TectoGuardParser = api;

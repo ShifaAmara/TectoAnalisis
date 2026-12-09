@@ -105,8 +105,8 @@
           </button>
         </div>
         <div class="format-spec">
-          <strong>Format 11 kolom didukung:</strong>
-          <code>Waktu_Detik, Waktu_ms, Getaran_X, Getaran_Y, Getaran_Z, Total_Getaran_g, Amplitudo_g, Durasi_Gempa_s, Magnitudo_SR, Skala_MMI, Status_Gempa</code>
+          <strong>Format 12 kolom didukung:</strong>
+          <code>Jam, Waktu_Detik, Waktu_ms, Getaran_X, Getaran_Y, Getaran_Z, Total_Getaran_g, Amplitudo_g, Durasi_Gempa_s, Magnitudo_SR, Skala_MMI, Status_Gempa</code>
         </div>
       </div>
     </section>
@@ -136,11 +136,32 @@
           </div>
         </div>
         <div id="file-chip-list" class="file-chip-list" role="tablist" aria-label="Pilih file CSV"></div>
+        <div class="metadata-bar">
+          <div class="meta-field">
+            <label for="recording-date-input" class="meta-label">Tanggal Rekaman</label>
+            <input type="date" id="recording-date-input" class="date-input" />
+          </div>
+          <div id="meta-clock-wrap" class="meta-readouts">
+            <div class="meta-readout">
+              <span class="meta-label">Mulai Pukul</span>
+              <strong id="meta-start-clock" class="meta-value mono">-</strong>
+            </div>
+            <div class="meta-readout">
+              <span class="meta-label">Selesai Pukul</span>
+              <strong id="meta-end-clock" class="meta-value mono">-</strong>
+            </div>
+            <div class="meta-readout">
+              <span class="meta-label">Rentang Jam</span>
+              <strong id="meta-clock-range" class="meta-value mono">-</strong>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- Single View Summary Cards -->
       <section id="single-summary-section" class="summary-section" aria-label="Ringkasan statistik file terpilih">
         <h2 class="sr-only">Ringkasan Metrik Utama</h2>
+        <div id="single-record-info" class="active-record-banner"></div>
         <div class="kpi-grid">
           <article class="kpi-card">
             <span class="kpi-label">Amplitudo Puncak</span>
@@ -233,6 +254,7 @@
               <button type="button" class="style-btn is-active" data-unit="s" aria-pressed="true">Detik</button>
               <button type="button" class="style-btn" data-unit="m" aria-pressed="false">Menit</button>
               <button type="button" class="style-btn" data-unit="h" aria-pressed="false">Jam</button>
+              <button type="button" class="style-btn" data-unit="clock" aria-pressed="false">Pukul</button>
             </div>
           </div>
 
@@ -293,6 +315,8 @@
             <thead>
               <tr>
                 <th scope="col">File CSV</th>
+                <th scope="col">Tanggal</th>
+                <th scope="col">Jam (Mulai - Selesai)</th>
                 <th scope="col" class="num-col">Amplitudo Puncak (g)</th>
                 <th scope="col" class="num-col">Magnitudo Max (SR)</th>
                 <th scope="col" id="compare-dur-header" class="num-col">Durasi Terlama (dtk)</th>

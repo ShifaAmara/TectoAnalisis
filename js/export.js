@@ -85,13 +85,35 @@
     return { unit: 's', divisor: 1, axisLabel: 'Waktu (detik)', shortUnit: 'dtk', label: 'Detik' };
   }
 
+  function formatDisplayDateID(isoDate) {
+    if (root.TectoGuardParser && typeof root.TectoGuardParser.formatDisplayDateID === 'function') {
+      return root.TectoGuardParser.formatDisplayDateID(isoDate);
+    }
+    return isoDate || '';
+  }
+
+  function formatDateText(file) {
+    return file.recordingDate ? (formatDisplayDateID(file.recordingDate) || '-') : '-';
+  }
+
+  function formatClockRange(file) {
+    if (file.stats && file.stats.hasClock) {
+      return file.stats.startClock + ' - ' + file.stats.endClock;
+    }
+    return '-';
+  }
+
   function buildSingleSummaryHtml(file, unit) {
     var st = file.stats;
     var meta = getUnitMeta(unit);
     var span = st.maxTime;
+    var ampSub = 'Terjadi pada ' + formatTime(st.peakAmplitudeGTime, unit, span) + ' ' + meta.shortUnit +
+      (st.peakAmplitudeClock ? ' (pukul ' + st.peakAmplitudeClock + ')' : '');
+    var srSub = 'Terjadi pada ' + formatTime(st.maxSRTime, unit, span) + ' ' + meta.shortUnit +
+      (st.maxSRClock ? ' (pukul ' + st.maxSRClock + ')' : '');
     var items = [
-      { label: 'Amplitudo Puncak', value: st.peakAmplitudeG.toFixed(4) + ' g', sub: 'Terjadi pada ' + formatTime(st.peakAmplitudeGTime, unit, span) + ' ' + meta.shortUnit },
-      { label: 'Magnitudo Maksimal', value: st.maxSR.toFixed(2) + ' SR', sub: 'Terjadi pada ' + formatTime(st.maxSRTime, unit, span) + ' ' + meta.shortUnit },
+      { label: 'Amplitudo Puncak', value: st.peakAmplitudeG.toFixed(4) + ' g', sub: ampSub },
+      { label: 'Magnitudo Maksimal', value: st.maxSR.toFixed(2) + ' SR', sub: srSub },
       { label: 'Durasi Gempa Terlama', value: formatTime(st.maxDuration, unit, span) + ' ' + meta.shortUnit, sub: 'Total sampel: ' + st.rowCount + ' baris' },
       { label: 'Status Tertinggi', value: 'MMI ' + st.highestMMI, sub: st.highestStatus }
     ];
@@ -122,6 +144,8 @@
       rowsHtml +=
         '<tr>' +
         '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:left;color:#111111;font-weight:600;">' + escapeHtml(f.fileName) + '</td>' +
+        '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:left;font-family:monospace;color:#111111;">' + escapeHtml(formatDateText(f)) + '</td>' +
+        '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:left;font-family:monospace;color:#111111;">' + escapeHtml(formatClockRange(f)) + '</td>' +
         '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:right;font-family:monospace;color:#111111;">' + st.peakAmplitudeG.toFixed(4) + '</td>' +
         '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:right;font-family:monospace;color:#111111;">' + st.maxSR.toFixed(2) + '</td>' +
         '<td style="border-bottom:1px solid #D1D5DB;padding:5px 8px;text-align:right;font-family:monospace;color:#111111;">' + formatTime(st.maxDuration, unit, globalMaxTime) + '</td>' +
@@ -137,6 +161,8 @@
       '<thead>' +
       '<tr style="border-bottom:1.5px solid #111111;background:#F9FAFB;">' +
       '<th style="padding:6px 8px;text-align:left;font-weight:700;color:#111111;">Nama File CSV</th>' +
+      '<th style="padding:6px 8px;text-align:left;font-weight:700;color:#111111;">Tanggal</th>' +
+      '<th style="padding:6px 8px;text-align:left;font-weight:700;color:#111111;">Jam (Mulai - Selesai)</th>' +
       '<th style="padding:6px 8px;text-align:right;font-weight:700;color:#111111;">Amplitudo Puncak (g)</th>' +
       '<th style="padding:6px 8px;text-align:right;font-weight:700;color:#111111;">Magnitudo Max (SR)</th>' +
       '<th style="padding:6px 8px;text-align:right;font-weight:700;color:#111111;">Durasi Terlama (' + escapeHtml(meta.shortUnit) + ')</th>' +
@@ -196,6 +222,12 @@
 
     var unit = payload.timeUnit || 's';
     var unitMeta = getUnitMeta(unit);
+    var singleDateText = payload.mode === 'single' && payload.activeFile && payload.activeFile.recordingDate
+      ? formatDisplayDateID(payload.activeFile.recordingDate)
+      : '';
+    var singleClockText = payload.mode === 'single' && payload.activeFile && payload.activeFile.stats.hasClock
+      ? (payload.activeFile.stats.startClock + ' s.d. ' + payload.activeFile.stats.endClock)
+      : '';
 
     sheet.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111111;padding-bottom:10px;margin-bottom:12px;">' +
@@ -211,6 +243,12 @@
       '<div style="font-size:11px;color:#111111;margin-bottom:10px;line-height:1.45;">' +
         '<div><strong>Jenis Grafik:</strong> ' + escapeHtml(chartLabel) + ' (Satuan Waktu: ' + escapeHtml(unitMeta.label) + ')</div>' +
         '<div><strong>File CSV Dianalisis:</strong> ' + escapeHtml(fileListText) + '</div>' +
+        (singleDateText || singleClockText
+          ? '<div>' +
+              (singleDateText ? '<strong>Tanggal Rekaman:</strong> ' + escapeHtml(singleDateText) + ' ' : '') +
+              (singleClockText ? '<strong>Jam Rekaman:</strong> ' + escapeHtml(singleClockText) : '') +
+            '</div>'
+          : '') +
       '</div>' +
       '<div style="border:1px solid #111111;padding:6px;background:#FFFFFF;">' +
         '<img id="tg-pdf-chart-img" src="' + chartDataUrl + '" alt="Grafik TectoGuard" style="display:block;width:100%;height:' + chartHeightPx + 'px;object-fit:contain;background:#FFFFFF;" />' +

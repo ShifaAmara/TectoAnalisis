@@ -44,13 +44,33 @@
     return { unit: 's', divisor: 1, axisLabel: 'Waktu (detik)', shortUnit: 'dtk', label: 'Detik' };
   }
 
-  function formatAxisTick(value, unitMeta) {
+  function formatSecondsAsClock(totalSec) {
+    if (root.TectoGuardParser && typeof root.TectoGuardParser.formatSecondsAsClock === 'function') {
+      return root.TectoGuardParser.formatSecondsAsClock(totalSec);
+    }
+    return '-';
+  }
+
+  function formatDisplayDateID(isoDate) {
+    if (root.TectoGuardParser && typeof root.TectoGuardParser.formatDisplayDateID === 'function') {
+      return root.TectoGuardParser.formatDisplayDateID(isoDate);
+    }
+    return isoDate || '';
+  }
+
+  function formatAxisTick(value, unitMeta, clockCtx) {
     if (!Number.isFinite(value)) return '';
+    if (unitMeta.unit === 'clock' && clockCtx) {
+      return formatSecondsAsClock(clockCtx.baseSec + (value - clockCtx.baseTimeline));
+    }
     var decimals = unitMeta.unit === 'h' ? 4 : (unitMeta.unit === 'm' ? 3 : 2);
     return String(Number(value.toFixed(decimals)));
   }
 
-  function formatTooltipTime(convertedVal, unitMeta) {
+  function formatTooltipTime(convertedVal, unitMeta, clockCtx) {
+    if (unitMeta.unit === 'clock' && clockCtx) {
+      return formatSecondsAsClock(clockCtx.baseSec + (convertedVal - clockCtx.baseTimeline));
+    }
     var decimals = unitMeta.unit === 'h' ? 4 : (unitMeta.unit === 'm' ? 3 : 2);
     var mainText = formatNumber(convertedVal, decimals) + ' ' + unitMeta.shortUnit;
     if (unitMeta.unit === 's') return mainText;
@@ -110,7 +130,9 @@
       };
     }
 
-    function buildSingleTooltip(rows, unitMeta) {
+    function buildSingleTooltip(file, unitMeta, clockCtx) {
+      var rows = file.rows;
+      var dateLabel = formatDisplayDateID(file.recordingDate);
       return {
         trigger: 'axis',
         backgroundColor: '#FFFFFF',
@@ -121,7 +143,19 @@
         formatter: function (params) {
           if (!params || !params.length) return '';
           var t = params[0].value[0];
-          var lines = ['<div style="font-weight:600;margin-bottom:4px;">Waktu: ' + formatTooltipTime(t, unitMeta) + '</div>'];
+          var idx = params[0].dataIndex;
+          var row = rows && rows[idx];
+          var headerParts = [];
+          if (dateLabel) headerParts.push(escapeHtml(dateLabel));
+          if (row && row.Jam) {
+            headerParts.push('Pukul ' + escapeHtml(row.Jam));
+          } else {
+            headerParts.push('Waktu: ' + formatTooltipTime(t, unitMeta, clockCtx));
+          }
+          var lines = ['<div style="font-weight:600;margin-bottom:4px;">' + headerParts.join(' | ') + '</div>'];
+          if (row && row.Jam) {
+            lines.push('<div style="font-size:11px;color:#4B5563;margin-bottom:4px;">Durasi log: ' + formatNumber(row.Waktu_Detik, 1) + ' dtk</div>');
+          }
           for (var i = 0; i < params.length; i++) {
             var p = params[i];
             var v = Array.isArray(p.value) ? p.value[1] : p.value;
@@ -133,8 +167,6 @@
               '</div>'
             );
           }
-          var idx = params[0].dataIndex;
-          var row = rows && rows[idx];
           if (row) {
             lines.push(
               '<div style="margin-top:5px;padding-top:4px;border-top:1px solid #E5E7EB;color:#4B5563;">' +
@@ -147,7 +179,7 @@
       };
     }
 
-    function buildCompareTooltip(unitMeta) {
+    function buildCompareTooltip(unitMeta, clockCtx) {
       return {
         trigger: 'axis',
         backgroundColor: '#FFFFFF',
@@ -158,7 +190,7 @@
         formatter: function (params) {
           if (!params || !params.length) return '';
           var t = params[0].value[0];
-          var lines = ['<div style="font-weight:600;margin-bottom:4px;">Waktu: ' + formatTooltipTime(t, unitMeta) + '</div>'];
+          var lines = ['<div style="font-weight:600;margin-bottom:4px;">Waktu: ' + formatTooltipTime(t, unitMeta, clockCtx) + '</div>'];
           for (var i = 0; i < params.length; i++) {
             var p = params[i];
             var v = Array.isArray(p.value) ? p.value[1] : p.value;
@@ -218,10 +250,37 @@
       var unitMeta = getUnitMeta(state.timeUnit || 's');
       var div = unitMeta.divisor;
 
+      var clockCtx = null;
+      if (unitMeta.unit === 'clock') {
+        if (isSingle) {
+          var firstRow = files[0].rows[0];
+          clockCtx = {
+            baseSec: files[0].stats.startClockSeconds != null ? files[0].stats.startClockSeconds : 0,
+            baseTimeline: firstRow ? firstRow.Timeline_Detik : 0
+          };
+        } else {
+          var sharedClock = files[0].stats.startClockSeconds;
+          var sameBase = sharedClock != null;
+          for (var ci = 1; ci < files.length; ci++) {
+            if (files[ci].stats.startClockSeconds !== sharedClock) {
+              sameBase = false;
+              break;
+            }
+          }
+          var baseT = files[0].rows[0] ? files[0].rows[0].Timeline_Detik : 0;
+          clockCtx = {
+            baseSec: sameBase ? sharedClock : 0,
+            baseTimeline: sameBase ? baseT : 0
+          };
+        }
+      }
+
       function buildXAxis(extra) {
         var base = {
           type: 'value',
-          name: unitMeta.axisLabel,
+          name: (unitMeta.unit === 'clock' && !isSingle && clockCtx && clockCtx.baseSec === 0)
+            ? 'Durasi (HH:MM:SS)'
+            : unitMeta.axisLabel,
           nameLocation: 'middle',
           nameGap: 26,
           nameTextStyle: { color: '#4B5563', fontSize: 12 },
@@ -229,7 +288,7 @@
           axisLabel: {
             color: '#4B5563',
             fontSize: 11,
-            formatter: function (val) { return formatAxisTick(val, unitMeta); }
+            formatter: function (val) { return formatAxisTick(val, unitMeta, clockCtx); }
           },
           splitLine: { lineStyle: { color: '#F1F5F9' } }
         };
@@ -242,7 +301,7 @@
       }
 
       if (chartType === 'combo') {
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0].rows, unitMeta) : buildCompareTooltip(unitMeta);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
         opt.grid = { top: 52, right: 64, bottom: 72, left: 64, containLabel: false };
         opt.xAxis = buildXAxis();
         opt.yAxis = [
@@ -280,7 +339,7 @@
             smooth: false,
             lineStyle: { width: 2, color: gColor },
             itemStyle: { color: gColor },
-            data: f.rows.map(function (r) { return [r.Waktu_Detik / div, r.Amplitudo_g]; })
+            data: f.rows.map(function (r) { return [r.Timeline_Detik / div, r.Amplitudo_g]; })
           });
           opt.series.push({
             name: labelPrefix + 'Magnitudo (SR)',
@@ -290,13 +349,13 @@
             smooth: false,
             lineStyle: { width: 2, color: srColor, type: isSingle ? 'solid' : 'dashed' },
             itemStyle: { color: srColor },
-            data: f.rows.map(function (r) { return [r.Waktu_Detik / div, r.Magnitudo_SR]; })
+            data: f.rows.map(function (r) { return [r.Timeline_Detik / div, r.Magnitudo_SR]; })
           });
         }
       } else if (chartType === 'seismograph') {
         if (isSingle) {
           var singleFile = files[0];
-          opt.tooltip = buildSingleTooltip(singleFile.rows, unitMeta);
+          opt.tooltip = buildSingleTooltip(singleFile, unitMeta, clockCtx);
           opt.grid = { top: 52, right: 24, bottom: 72, left: 64 };
           opt.xAxis = buildXAxis();
           opt.yAxis = {
@@ -315,7 +374,7 @@
               showSymbol: false,
               lineStyle: { width: 1.8, color: AXIS_COLORS.x },
               itemStyle: { color: AXIS_COLORS.x },
-              data: singleFile.rows.map(function (r) { return [r.Waktu_Detik / div, r.Getaran_X]; })
+              data: singleFile.rows.map(function (r) { return [r.Timeline_Detik / div, r.Getaran_X]; })
             },
             {
               name: 'Getaran Y',
@@ -323,7 +382,7 @@
               showSymbol: false,
               lineStyle: { width: 1.8, color: AXIS_COLORS.y },
               itemStyle: { color: AXIS_COLORS.y },
-              data: singleFile.rows.map(function (r) { return [r.Waktu_Detik / div, r.Getaran_Y]; })
+              data: singleFile.rows.map(function (r) { return [r.Timeline_Detik / div, r.Getaran_Y]; })
             },
             {
               name: 'Getaran Z',
@@ -331,12 +390,12 @@
               showSymbol: false,
               lineStyle: { width: 1.8, color: AXIS_COLORS.z },
               itemStyle: { color: AXIS_COLORS.z },
-              data: singleFile.rows.map(function (r) { return [r.Waktu_Detik / div, r.Getaran_Z]; })
+              data: singleFile.rows.map(function (r) { return [r.Timeline_Detik / div, r.Getaran_Z]; })
             }
           ];
         } else {
           // Compare Mode: 3 stacked synchronized subplots (X, Y, Z)
-          opt.tooltip = buildCompareTooltip(unitMeta);
+          opt.tooltip = buildCompareTooltip(unitMeta, clockCtx);
           opt.axisPointer = { link: [{ xAxisIndex: 'all' }] };
           opt.grid = [
             { left: 64, right: 24, top: 48, height: '21%' },
@@ -373,7 +432,7 @@
                 showSymbol: false,
                 lineStyle: { width: 1.8, color: fileObj.color },
                 itemStyle: { color: fileObj.color },
-                data: fileObj.rows.map(function (r) { return [r.Waktu_Detik / div, r[ax.field]]; })
+                data: fileObj.rows.map(function (r) { return [r.Timeline_Detik / div, r[ax.field]]; })
               });
             }
           }
@@ -385,7 +444,7 @@
           ? 'Amplitudo (g)'
           : (seriesMode === 'total' ? 'Total Getaran (g)' : 'Amplitudo / Getaran (g)');
 
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0].rows, unitMeta) : buildCompareTooltip(unitMeta);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
         opt.grid = { top: 52, right: 24, bottom: 72, left: 64 };
         opt.xAxis = buildXAxis();
         opt.yAxis = {
@@ -410,7 +469,7 @@
               type: style === 'bar' ? 'bar' : 'line',
               showSymbol: false,
               itemStyle: { color: ampColor },
-              data: fileItem.rows.map(function (r) { return [r.Waktu_Detik / div, r.Amplitudo_g]; })
+              data: fileItem.rows.map(function (r) { return [r.Timeline_Detik / div, r.Amplitudo_g]; })
             };
             if (style === 'bar') {
               ampSeries.barMaxWidth = 14;
@@ -430,7 +489,7 @@
               type: style === 'bar' ? 'bar' : 'line',
               showSymbol: false,
               itemStyle: { color: totalColor },
-              data: fileItem.rows.map(function (r) { return [r.Waktu_Detik / div, r.Total_Getaran_g]; })
+              data: fileItem.rows.map(function (r) { return [r.Timeline_Detik / div, r.Total_Getaran_g]; })
             };
             if (style === 'bar') {
               totalSeries.barMaxWidth = 14;
@@ -448,7 +507,7 @@
           }
         }
       } else if (chartType === 'magnitude') {
-        opt.tooltip = isSingle ? buildSingleTooltip(files[0].rows, unitMeta) : buildCompareTooltip(unitMeta);
+        opt.tooltip = isSingle ? buildSingleTooltip(files[0], unitMeta, clockCtx) : buildCompareTooltip(unitMeta, clockCtx);
         opt.grid = { top: 52, right: 24, bottom: 72, left: 64 };
         opt.xAxis = buildXAxis();
         opt.yAxis = {
@@ -468,7 +527,7 @@
             showSymbol: false,
             lineStyle: { width: 2.2, color: seriesColor },
             itemStyle: { color: seriesColor },
-            data: fileItem.rows.map(function (r) { return [r.Waktu_Detik / div, r.Magnitudo_SR]; })
+            data: fileItem.rows.map(function (r) { return [r.Timeline_Detik / div, r.Magnitudo_SR]; })
           };
         });
       }

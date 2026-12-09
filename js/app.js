@@ -49,8 +49,14 @@
     dom.btnAddFiles = document.getElementById('btn-add-files');
     dom.btnClearAll = document.getElementById('btn-clear-all');
     dom.fileChipList = document.getElementById('file-chip-list');
+    dom.recordingDateInput = document.getElementById('recording-date-input');
+    dom.metaClockWrap = document.getElementById('meta-clock-wrap');
+    dom.metaStartClock = document.getElementById('meta-start-clock');
+    dom.metaEndClock = document.getElementById('meta-end-clock');
+    dom.metaClockRange = document.getElementById('meta-clock-range');
 
     dom.singleSummarySection = document.getElementById('single-summary-section');
+    dom.singleRecordInfo = document.getElementById('single-record-info');
     dom.kpiPeakG = document.getElementById('kpi-peak-g');
     dom.kpiPeakGSub = document.getElementById('kpi-peak-g-sub');
     dom.kpiMaxSR = document.getElementById('kpi-max-sr');
@@ -141,6 +147,7 @@
       id: id,
       fileName: parsed.fileName,
       formatNote: parsed.formatNote,
+      recordingDate: parsed.stats.csvDate || '',
       rows: parsed.rows,
       stats: parsed.stats,
       color: pickAvailableColor()
@@ -329,7 +336,7 @@
   }
 
   function setTimeUnit(unit) {
-    state.timeUnit = unit === 'm' || unit === 'h' ? unit : 's';
+    state.timeUnit = (unit === 'm' || unit === 'h' || unit === 'clock') ? unit : 's';
     for (var i = 0; i < dom.timeUnitButtons.length; i++) {
       var btn = dom.timeUnitButtons[i];
       var isMatch = btn.getAttribute('data-unit') === state.timeUnit;
@@ -337,6 +344,31 @@
       btn.setAttribute('aria-pressed', String(isMatch));
     }
     renderAll();
+  }
+
+  function formatClockRange(stats) {
+    if (!stats || !stats.hasClock) return '-';
+    return stats.startClock + ' - ' + stats.endClock;
+  }
+
+  function renderMetadataBar() {
+    var active = getActiveFile();
+    if (!active) return;
+
+    if (dom.recordingDateInput) {
+      dom.recordingDateInput.value = active.recordingDate || '';
+    }
+    var showSingleClock = state.mode === 'single' || state.files.length === 1;
+    if (dom.metaClockWrap) {
+      dom.metaClockWrap.hidden = !showSingleClock;
+    }
+    if (showSingleClock && dom.metaStartClock && dom.metaEndClock) {
+      dom.metaStartClock.textContent = active.stats.startClock || '-';
+      dom.metaEndClock.textContent = active.stats.endClock || '-';
+      if (dom.metaClockRange) {
+        dom.metaClockRange.textContent = formatClockRange(active.stats);
+      }
+    }
   }
 
   function renderFileRail() {
@@ -411,11 +443,33 @@
     var meta = parser.getTimeUnitMeta(state.timeUnit);
     var span = st.maxTime;
 
+    if (dom.singleRecordInfo) {
+      var dateText = active.recordingDate ? parser.formatDisplayDateID(active.recordingDate) : 'Belum diisi';
+      var clockText = st.hasClock ? ('Pukul ' + st.startClock + ' sampai ' + st.endClock) : 'Tidak ada kolom Jam';
+      dom.singleRecordInfo.innerHTML = '';
+      var fileSpan = document.createElement('span');
+      fileSpan.innerHTML = 'Data Aktif: ';
+      var fileStrong = document.createElement('strong');
+      fileStrong.textContent = active.fileName;
+      fileSpan.appendChild(fileStrong);
+
+      var timeSpan = document.createElement('span');
+      timeSpan.className = 'mono';
+      timeSpan.textContent = 'Tanggal: ' + dateText + ' | Jam: ' + clockText;
+
+      dom.singleRecordInfo.appendChild(fileSpan);
+      dom.singleRecordInfo.appendChild(timeSpan);
+    }
+
     dom.kpiPeakG.textContent = st.peakAmplitudeG.toFixed(4) + ' g';
-    dom.kpiPeakGSub.textContent = 'Terjadi pada ' + parser.formatTimeValue(st.peakAmplitudeGTime, state.timeUnit, span) + ' ' + meta.shortUnit;
+    dom.kpiPeakGSub.textContent =
+      'Terjadi pada ' + parser.formatTimeValue(st.peakAmplitudeGTime, state.timeUnit, span) + ' ' + meta.shortUnit +
+      (st.peakAmplitudeClock ? ' (pukul ' + st.peakAmplitudeClock + ')' : '');
 
     dom.kpiMaxSR.textContent = st.maxSR.toFixed(2) + ' SR';
-    dom.kpiMaxSRSub.textContent = 'Terjadi pada ' + parser.formatTimeValue(st.maxSRTime, state.timeUnit, span) + ' ' + meta.shortUnit;
+    dom.kpiMaxSRSub.textContent =
+      'Terjadi pada ' + parser.formatTimeValue(st.maxSRTime, state.timeUnit, span) + ' ' + meta.shortUnit +
+      (st.maxSRClock ? ' (pukul ' + st.maxSRClock + ')' : '');
 
     dom.kpiMaxDur.textContent = parser.formatTimeValue(st.maxDuration, state.timeUnit, span) + ' ' + meta.shortUnit;
     dom.kpiMaxDurSub.textContent =
@@ -508,6 +562,27 @@
       fileWrap.appendChild(fname);
       tdFile.appendChild(fileWrap);
 
+      var tdDate = document.createElement('td');
+      var dateInput = document.createElement('input');
+      dateInput.type = 'date';
+      dateInput.className = 'table-date-input';
+      dateInput.value = f.recordingDate || '';
+      dateInput.setAttribute('aria-label', 'Tanggal untuk ' + f.fileName);
+      (function (fileObj) {
+        dateInput.addEventListener('change', function (e) {
+          fileObj.recordingDate = parser.normalizeDateInput(e.target.value);
+          if (fileObj.id === state.activeFileId && dom.recordingDateInput) {
+            dom.recordingDateInput.value = fileObj.recordingDate;
+          }
+          renderChartOnly();
+        });
+      })(f);
+      tdDate.appendChild(dateInput);
+
+      var tdClock = document.createElement('td');
+      tdClock.className = 'mono';
+      tdClock.textContent = formatClockRange(s);
+
       var tdPeak = document.createElement('td');
       tdPeak.className = 'num-col mono' + (s.peakAmplitudeG === maxPeak && state.files.length > 1 ? ' is-top-metric' : '');
       tdPeak.textContent = s.peakAmplitudeG.toFixed(4);
@@ -533,6 +608,8 @@
       tdRows.textContent = String(s.rowCount);
 
       tr.appendChild(tdFile);
+      tr.appendChild(tdDate);
+      tr.appendChild(tdClock);
       tr.appendChild(tdPeak);
       tr.appendChild(tdSR);
       tr.appendChild(tdDur);
@@ -590,6 +667,7 @@
     dom.compareTableSection.hidden = isSingle;
 
     renderFileRail();
+    renderMetadataBar();
     if (isSingle) {
       renderSingleSummary();
     } else {
@@ -672,6 +750,25 @@
           setTimeUnit(btn.getAttribute('data-unit'));
         });
       })(dom.timeUnitButtons[u]);
+    }
+
+    if (dom.recordingDateInput) {
+      dom.recordingDateInput.addEventListener('change', function (e) {
+        var newDate = window.TectoGuardParser.normalizeDateInput(e.target.value);
+        if (state.mode === 'compare') {
+          for (var i = 0; i < state.files.length; i++) {
+            state.files[i].recordingDate = newDate;
+          }
+          renderCompareTable();
+        } else {
+          var active = getActiveFile();
+          if (active) {
+            active.recordingDate = newDate;
+            renderSingleSummary();
+          }
+        }
+        renderChartOnly();
+      });
     }
 
     dom.btnZoomIn.addEventListener('click', function () {
